@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude RP — Chargement</title>
+<!--
+  Écran de chargement Claude RP (Garry's Mod, sv_loadingurl).
+  Autonome : aucun fichier externe, aucune police téléchargée.
+  Écrit en ES5 et en CSS prudent : le navigateur de GMod (Awesomium sur la
+  branche par défaut) est un vieux Chromium. Pas de grid, pas de variables CSS,
+  pas de flex « gap ». Le rendu s'adapte à la fenêtre via la taille de police
+  racine (calculée en JS), tout le reste est en em.
+-->
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  html { font-size: 16px; }
+  body {
+    background: #0B0B08;
+    color: #FEFEFE;
+    font-family: Inter, "Segoe UI", Tahoma, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    cursor: default;
+    -webkit-user-select: none; user-select: none;
+  }
+  /* Léger dégradé Encre → Pierre, sans effet. */
+  .bg {
+    position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+    background: #0B0B08;
+    background: -webkit-linear-gradient(top, #0B0B08 0%, #14130F 60%, #1C1B17 100%);
+    background: linear-gradient(to bottom, #0B0B08 0%, #14130F 60%, #1C1B17 100%);
+  }
+  .stage { position: absolute; left: 0; top: 0; right: 0; bottom: 0; font-size: 1rem; }
+  .serif { font-family: "Source Serif 4", "Source Serif Pro", Georgia, Cambria, "Times New Roman", serif; }
+
+  /* ---------- Bloc identité (haut gauche) ---------- */
+  .brand { position: absolute; left: 6em; top: 4.75em; right: 40em; }
+  .wordmark { white-space: nowrap; line-height: 1; }
+  .wordmark svg { width: 3.1em; height: 3.1em; vertical-align: middle; margin-right: 0.7em; position: relative; top: -0.12em; }
+  .wordmark .name { font-size: 3.6em; font-weight: 600; letter-spacing: -0.01em; vertical-align: middle; }
+  .tagline { margin: 1.1em 0 0 0; font-size: 1.45em; line-height: 1.35; font-weight: 400; color: #FEFEFE; }
+
+  .place { position: absolute; left: 6em; top: 18.5em; right: 40em; }
+  .label { font-size: 0.8em; color: #9A968C; letter-spacing: 0.02em; margin: 0 0 0.45em 0; }
+  .city { font-size: 2.1em; font-weight: 600; line-height: 1.15; margin: 0; }
+  .map { font-family: Consolas, "Courier New", monospace; font-size: 0.8em; color: #9A968C; margin: 0.6em 0 0 0; }
+  .server { font-size: 1.05em; line-height: 1.4; margin: 1.5em 0 0 0; color: #FEFEFE; }
+  .server .muted { color: #9A968C; }
+  .lore { font-size: 0.9em; line-height: 1.5; color: #9A968C; margin: 0.4em 0 0 0; max-width: 30em; }
+
+  /* ---------- Panneau « À savoir » (droite) ---------- */
+  .card {
+    position: absolute; right: 6em; top: 4.75em; width: 28em;
+    background: #1C1B17; background: rgba(28, 27, 23, 0.92);
+    border: 1px solid rgba(254, 254, 254, 0.06);
+    border-radius: 6px;
+    padding: 2em 2.2em 1.7em 2.2em;
+    -webkit-box-sizing: border-box; box-sizing: border-box;
+  }
+  .card-head { overflow: hidden; margin: 0 0 1.3em 0; }
+  .card-title { float: left; font-size: 1.25em; font-weight: 600; margin: 0; }
+  .card-count { float: right; font-size: 0.8em; color: #9A968C; margin-top: 0.45em; }
+  .tip { min-height: 11.5em; opacity: 1; -webkit-transition: opacity 200ms ease; transition: opacity 200ms ease; }
+  .tip.out { opacity: 0; }
+  .tip-kind { font-size: 0.8em; color: #9A968C; margin: 0 0 0.6em 0; }
+  .tip-title { font-size: 1.35em; font-weight: 600; line-height: 1.25; margin: 0 0 0.55em 0; }
+  .tip-text { font-size: 1em; line-height: 1.55; margin: 0; color: #FEFEFE; }
+  .tip-text code { font-family: Consolas, "Courier New", monospace; font-size: 0.95em; background: rgba(254,254,254,0.08); padding: 0.05em 0.35em; border-radius: 3px; }
+  .dots { margin-top: 1.2em; font-size: 0; line-height: 0; }
+  .dots span {
+    display: inline-block; width: 0.375rem; height: 0.375rem; border-radius: 50%;
+    margin-right: 0.5rem; background: rgba(254, 254, 254, 0.18);
+    -webkit-transition: background-color 200ms ease; transition: background-color 200ms ease;
+  }
+  .dots span.on { background: #FEFEFE; }
+
+  /* ---------- Progression (bas) ---------- */
+  .progress { position: absolute; left: 6em; right: 6em; bottom: 3.75em; }
+  .status-row { overflow: hidden; margin: 0 0 0.85em 0; }
+  .status { float: left; font-size: 1.1em; margin: 0; max-width: 80%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pct { float: right; font-size: 1.1em; font-weight: 600; margin: 0; font-variant-numeric: tabular-nums; }
+  .track { height: 0.375em; background: rgba(254, 254, 254, 0.1); border-radius: 3px; overflow: hidden; }
+  .fill {
+    height: 100%; width: 0; background: #EE784F; border-radius: 3px;
+    -webkit-transition: width 250ms ease-out; transition: width 250ms ease-out;
+  }
+  .fill.indeterminate { width: 22%; -webkit-animation: slide 1.6s ease-in-out infinite; animation: slide 1.6s ease-in-out infinite; }
+  @-webkit-keyframes slide { 0% { -webkit-transform: translateX(-100%); } 100% { -webkit-transform: translateX(460%); } }
+  @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(460%); } }
+  .meta-row { overflow: hidden; margin: 0.85em 0 0 0; }
+  .file { float: left; font-size: 0.85em; color: #9A968C; margin: 0; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .files { float: right; font-size: 0.85em; color: #9A968C; margin: 0; font-variant-numeric: tabular-nums; }
+  .note { font-size: 0.85em; color: #9A968C; margin: 1.6em 0 0 0; }
+
+  /* Mouvement réduit : pas de fondu, pas d'animation. */
+  .reduced .tip, .reduced .fill, .reduced .dots span { -webkit-transition: none; transition: none; }
+  .reduced .fill.indeterminate { -webkit-animation: none; animation: none; width: 100%; opacity: 0.35; }
+  @media (prefers-reduced-motion: reduce) {
+    .tip, .fill, .dots span { -webkit-transition: none; transition: none; }
+    .fill.indeterminate { -webkit-animation: none; animation: none; width: 100%; opacity: 0.35; }
+  }
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="stage" id="stage">
+
+  <div class="brand">
+    <div class="wordmark">
+      <svg viewBox="-50 -50 100 100" aria-hidden="true">
+        <g stroke="#EE784F" stroke-linecap="round" fill="none">
+          <line x1="0" y1="0" x2="2"   y2="-46" stroke-width="7"/>
+          <line x1="0" y1="0" x2="-15" y2="-44" stroke-width="7"/>
+          <line x1="0" y1="0" x2="25"  y2="-36" stroke-width="7"/>
+          <line x1="0" y1="0" x2="-34" y2="-27" stroke-width="7"/>
+          <line x1="0" y1="0" x2="43"  y2="-11" stroke-width="7"/>
+          <line x1="0" y1="0" x2="-47" y2="-3"  stroke-width="7"/>
+          <line x1="0" y1="0" x2="44"  y2="10"  stroke-width="7"/>
+          <line x1="0" y1="0" x2="-38" y2="22"  stroke-width="7"/>
+          <line x1="0" y1="0" x2="36"  y2="31"  stroke-width="7"/>
+          <line x1="0" y1="0" x2="-23" y2="41"  stroke-width="7"/>
+          <line x1="0" y1="0" x2="20"  y2="42"  stroke-width="7"/>
+          <line x1="0" y1="0" x2="-3"  y2="47"  stroke-width="7"/>
+        </g>
+      </svg><span class="name serif">Claude RP</span>
+    </div>
+    <p class="tagline serif">Ville libre. Vos lois. Vos conséquences.</p>
+  </div>
+
+  <div class="place">
+    <p class="label">Vous arrivez à</p>
+    <p class="city serif" id="city">Ville de Claude</p>
+    <p class="map" id="map">rp_riverden_v1a</p>
+    <p class="server"><span id="server">Claude RP</span><span class="muted" id="slots"></span></p>
+    <p class="lore">38&nbsp;000 habitants au pied des Alpes. Ville libre depuis 2026&nbsp;: ses impôts, sa police, ses arrêtés.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <p class="card-title serif">À savoir</p>
+      <p class="card-count" id="count">1 / 9</p>
+    </div>
+    <div class="tip" id="tip">
+      <p class="tip-kind" id="tip-kind">Règle</p>
+      <p class="tip-title serif" id="tip-title"></p>
+      <p class="tip-text" id="tip-text"></p>
+    </div>
+    <div class="dots" id="dots"></div>
+  </div>
+
+  <div class="progress">
+    <div class="status-row">
+      <p class="status" id="status">Connexion au serveur…</p>
+      <p class="pct" id="pct"></p>
+    </div>
+    <div class="track"><div class="fill indeterminate" id="fill"></div></div>
+    <div class="meta-row">
+      <p class="file" id="file">&nbsp;</p>
+      <p class="files" id="files"></p>
+    </div>
+    <p class="note">Première connexion&nbsp;: la ville pèse environ 1,9&nbsp;Go, le téléchargement peut être long.</p>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var NBSP = " ";
+
+  // ---------- Contenu du panneau « À savoir » (docs/06-reglement.md, docs/12-fiche-crp-stars.md) ----------
+  var TIPS = [
+    { k: "Règle", t: "Pas de freekill", x: "Tuer exige une vraie raison née d'une scène" + NBSP + ": menace directe, braquage, agression, guerre de gang déclarée." },
+    { k: "Règle", t: "FearRP", x: "Sous la menace d'une arme, ton personnage a peur pour sa vie" + NBSP + ": il obéit et ne sort pas la sienne." },
+    { k: "Règle", t: "Nouvelle vie (NLR)", x: "À ta mort, tu oublies la scène et tu ne reviens pas sur les lieux pendant 5" + NBSP + "minutes." },
+    { k: "Règle", t: "Pas de métagaming", x: "Ton personnage ne sait que ce qu'il a vu ou entendu en jeu. Discord et les streams ne comptent pas." },
+    { k: "Règle", t: "Braquages", x: "Il faut au moins 2 policiers en service, et un seul braquage à la fois sur le serveur." },
+    { k: "Règle", t: "Zones protégées", x: "Hôpital, hall de la mairie, point d'apparition" + NBSP + ": aucune action illégale." },
+    { k: "Astuce", t: "Ta première étoile", x: "Passe le quiz du règlement avec |/quiz| (8 bonnes réponses sur 10) pour devenir Citoyen ★1." },
+    { k: "Astuce", t: "Le Maire, chaque semaine", x: "Le Maire est élu chaque semaine de jeu" + NBSP + ": ★1 pour voter, ★3 pour se présenter." },
+    { k: "Astuce", t: "Un problème" + NBSP + "?", x: "Ouvre un ticket sur Discord, ou écris |@| dans le chat pour une urgence." }
+  ];
+  var TIP_MS = 7000, FADE_MS = 200;
+
+  // ---------- Utilitaires ----------
+  function $(id) { return document.getElementById(id); }
+  function setText(el, s) {
+    if (!el) return;
+    if ("textContent" in el) el.textContent = s; else el.innerText = s;
+  }
+  function addClass(el, c) { if (el && (" " + el.className + " ").indexOf(" " + c + " ") < 0) el.className += " " + c; }
+  function removeClass(el, c) { if (el) el.className = (" " + el.className + " ").replace(" " + c + " ", " ").replace(/^\s+|\s+$/g, ""); }
+  function num(n) { // 1 250 (espace fine insécable pour les milliers)
+    n = Math.max(0, Math.round(+n || 0));
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+
+  var reduced = false;
+  try { reduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) {}
+  if (reduced) addClass(document.documentElement, "reduced");
+
+  // ---------- Mise à l'échelle : 16 px à 1280×720, proportionnel au-delà ----------
+  function fit() {
+    var w = window.innerWidth || document.documentElement.clientWidth || 1280;
+    var h = window.innerHeight || document.documentElement.clientHeight || 720;
+    var s = Math.min(w / 1280, h / 720);
+    if (!(s > 0)) s = 1;
+    document.documentElement.style.fontSize = (16 * Math.max(0.6, s)).toFixed(2) + "px";
+  }
+  fit();
+  if (window.addEventListener) window.addEventListener("resize", fit, false);
+
+  // ---------- Panneau rotatif ----------
+  var tipIndex = 0, dotsEls = [];
+  (function buildDots() {
+    var box = $("dots");
+    for (var i = 0; i < TIPS.length; i++) {
+      var d = document.createElement("span");
+      box.appendChild(d); dotsEls.push(d);
+    }
+  })();
+  function renderTip(i) {
+    var tip = TIPS[i];
+    setText($("tip-kind"), tip.k);
+    setText($("tip-title"), tip.t);
+    // |texte| → <code>texte</code>, le reste en texte brut (pas d'innerHTML sur du contenu libre)
+    var box = $("tip-text"); while (box.firstChild) box.removeChild(box.firstChild);
+    var parts = tip.x.split("|");
+    for (var p = 0; p < parts.length; p++) {
+      if (!parts[p]) continue;
+      if (p % 2) { var c = document.createElement("code"); setText(c, parts[p]); box.appendChild(c); }
+      else box.appendChild(document.createTextNode(parts[p]));
+    }
+    setText($("count"), (i + 1) + " / " + TIPS.length);
+    for (var j = 0; j < dotsEls.length; j++) dotsEls[j].className = (j === i ? "on" : "");
+  }
+  function nextTip() {
+    var el = $("tip");
+    var go = function () { tipIndex = (tipIndex + 1) % TIPS.length; renderTip(tipIndex); removeClass(el, "out"); };
+    if (reduced) { go(); return; }
+    addClass(el, "out");
+    setTimeout(go, FADE_MS);
+  }
+  renderTip(0);
+  setInterval(nextTip, TIP_MS);
+
+  // ---------- État du chargement ----------
+  var state = { total: 0, needed: 0, live: false };
+  var demoTimer = null, demoCall = false;
+
+  function goLive() {
+    if (state.live || demoCall) return;
+    state.live = true;
+    if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
+  }
+
+  function renderProgress() {
+    var fill = $("fill");
+    if (state.total > 0) {
+      var done = Math.max(0, Math.min(state.total, state.total - state.needed));
+      var p = done / state.total;
+      removeClass(fill, "indeterminate");
+      fill.style.width = (p * 100).toFixed(1) + "%";
+      setText($("pct"), Math.floor(p * 100) + NBSP + "%");
+      setText($("files"), num(done) + " / " + num(state.total) + " fichiers");
+    } else {
+      addClass(fill, "indeterminate");
+      fill.style.width = "";
+      setText($("pct"), "");
+      setText($("files"), "");
+    }
+  }
+
+  // Statuts anglais de GMod → français (repli : texte d'origine).
+  var STATUS_FR = [
+    [/^retrieving server info/i, "Récupération des informations du serveur…"],
+    [/^sending client info/i, "Envoi des informations du client…"],
+    [/^client info sent/i, "Informations envoyées."],
+    [/^received all lua files/i, "Scripts de la ville reçus."],
+    [/^starting lua/i, "Démarrage des scripts…"],
+    [/^lua started/i, "Scripts démarrés."],
+    [/^mounting addons/i, "Montage des addons…"],
+    [/^workshop complete/i, "Téléchargements du Workshop terminés."],
+    [/^parsing game info/i, "Lecture des informations de la partie…"],
+    [/^loading/i, null], // « Loading 'x' » etc. : laissé tel quel
+    [/^precaching/i, "Préchargement des ressources…"],
+    [/^requesting/i, "Demande en cours…"],
+    [/^getting/i, "Récupération en cours…"],
+    [/^downloading/i, null]
+  ];
+  function translateStatus(s) {
+    s = String(s == null ? "" : s).replace(/^\s+|\s+$/g, "");
+    for (var i = 0; i < STATUS_FR.length; i++) {
+      if (STATUS_FR[i][0].test(s)) return STATUS_FR[i][1] || s;
+    }
+    return s;
+  }
+
+  // La ville s'appelle toujours Claude, quelle que soit la map (Riverden aujourd'hui,
+  // rp_riverden_claude demain) : le nom technique reste affiché en petit dessous.
+  function prettyMap() { return "Ville de Claude"; }
+
+  // ---------- Hooks appelés par Garry's Mod ----------
+  window.GameDetails = function (servername, serverurl, mapname, maxplayers, steamid, gamemode, volume, language) {
+    try {
+      goLive();
+      if (servername) setText($("server"), String(servername));
+      if (mapname) { setText($("map"), String(mapname)); setText($("city"), prettyMap(mapname)); }
+      var mp = parseInt(maxplayers, 10);
+      setText($("slots"), mp > 0 ? NBSP + "·" + NBSP + mp + " places" : "");
+    } catch (e) {}
+  };
+
+  window.SetFilesTotal = function (total) {
+    try { goLive(); state.total = Math.max(0, parseInt(total, 10) || 0); renderProgress(); } catch (e) {}
+  };
+
+  window.SetFilesNeeded = function (needed) {
+    try { goLive(); state.needed = Math.max(0, parseInt(needed, 10) || 0); renderProgress(); } catch (e) {}
+  };
+
+  window.DownloadingFile = function (fileName) {
+    try {
+      goLive();
+      var f = String(fileName == null ? "" : fileName).replace(/\\/g, "/");
+      setText($("file"), f ? "Téléchargement" + NBSP + ": " + f : NBSP);
+      setText($("status"), "Téléchargement des fichiers de la ville…");
+    } catch (e) {}
+  };
+
+  window.SetStatusChanged = function (status) {
+    try {
+      goLive();
+      var s = translateStatus(status);
+      if (s) setText($("status"), s);
+    } catch (e) {}
+  };
+
+  renderProgress();
+
+  // ---------- Démo (aperçu dans un navigateur normal, aucun hook reçu) ----------
+  var DEMO_FILES = [
+    "materials/riverden/facade_mairie.vtf", "models/claude/panneau_rue.mdl", "sound/ambiance/riviere.wav",
+    "materials/riverden/route_asphalte.vtf", "models/props_claude/banc_public.mdl", "resource/fonts/inter-semibold.ttf",
+    "materials/riverden/vitrine_banque.vtf", "maps/rp_riverden_v1a.bsp"
+  ];
+  setTimeout(function () {
+    if (state.live) return;
+    demoCall = true; // les appels de démo ne basculent pas en mode direct
+    window.GameDetails("Claude RP | Ville libre [FR]", "", "rp_riverden_v1a", 64, "", "darkrp", 1, "fr");
+    window.SetStatusChanged("Retrieving server info");
+    demoCall = false;
+    var total = 240, needed = total, step = 0;
+    demoTimer = setInterval(function () {
+      if (state.live) return;
+      step++;
+      if (step === 2) { state.total = total; state.needed = needed; renderProgress(); }
+      if (step > 2 && needed > 0) {
+        needed = Math.max(0, needed - (3 + Math.floor(Math.random() * 6)));
+        state.needed = needed; renderProgress();
+        var f = DEMO_FILES[step % DEMO_FILES.length];
+        setText($("file"), "Téléchargement" + NBSP + ": " + f);
+        setText($("status"), "Téléchargement des fichiers de la ville…");
+      }
+      if (needed === 0 && step > 2) {
+        setText($("file"), NBSP);
+        setText($("status"), translateStatus("Sending client info..."));
+        if (step > 60) { needed = total; step = 1; setText($("status"), translateStatus("Retrieving server info")); }
+      }
+    }, 400);
+  }, 1500);
+})();
+</script>
+</body>
+</html>
